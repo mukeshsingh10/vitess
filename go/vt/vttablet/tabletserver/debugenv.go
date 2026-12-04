@@ -157,9 +157,9 @@ func handlePost(tsv *TabletServer, w http.ResponseWriter, r *http.Request) {
 	case "WarnResultSize":
 		err = setIntVal(tsv.SetWarnResultSize)
 	case "RowStreamerMaxInnoDBTrxHistLen":
-		err = setInt64Val(func(val int64) { tsv.Config().RowStreamer.MaxInnoDBTrxHistLen = val })
+		err = setInt64Val(tsv.Config().RowStreamer.SetMaxInnoDBTrxHistLen)
 	case "RowStreamerMaxMySQLReplLagSecs":
-		err = setInt64Val(func(val int64) { tsv.Config().RowStreamer.MaxMySQLReplLagSecs = val })
+		err = setInt64Val(tsv.Config().RowStreamer.SetMaxMySQLReplLagSecs)
 	case "UnhealthyThreshold":
 		err = setDurationVal(func(d time.Duration) { tsv.Config().Healthcheck.UnhealthyThreshold = d })
 	case "ThrottleMetricThreshold":
@@ -199,8 +199,12 @@ func getVars(tsv *TabletServer) []envValue {
 	vars = addVar(vars, "TransactionPoolSize", tsv.TxPoolSize)
 	vars = addVar(vars, "MaxResultSize", tsv.MaxResultSize)
 	vars = addVar(vars, "WarnResultSize", tsv.WarnResultSize)
-	vars = addVar(vars, "RowStreamerMaxInnoDBTrxHistLen", func() int64 { return tsv.Config().RowStreamer.MaxInnoDBTrxHistLen })
-	vars = addVar(vars, "RowStreamerMaxMySQLReplLagSecs", func() int64 { return tsv.Config().RowStreamer.MaxMySQLReplLagSecs })
+	vars = addVar(vars, "RowStreamerMaxInnoDBTrxHistLen", func() int64 {
+		return tsv.Config().RowStreamer.GetMaxInnoDBTrxHistLen()
+	})
+	vars = addVar(vars, "RowStreamerMaxMySQLReplLagSecs", func() int64 {
+		return tsv.Config().RowStreamer.GetMaxMySQLReplLagSecs()
+	})
 	vars = addVar(vars, "UnhealthyThreshold", func() time.Duration { return tsv.Config().Healthcheck.UnhealthyThreshold })
 	vars = addVar(vars, "ThrottleMetricThreshold", tsv.ThrottleMetricThreshold)
 	vars = append(vars, envValue{

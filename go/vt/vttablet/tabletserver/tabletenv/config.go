@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/pflag"
@@ -877,9 +878,31 @@ type TransactionLimitConfig struct {
 
 // RowStreamerConfig contains configuration parameters for a vstreamer (source) that is
 // copying the contents of a table to a target
+// Runtime access to the limits must use their getter and setter methods. Do not copy
+// this config concurrently with runtime updates.
 type RowStreamerConfig struct {
 	MaxInnoDBTrxHistLen int64 `json:"maxInnoDBTrxHistLen,omitempty"`
 	MaxMySQLReplLagSecs int64 `json:"maxMySQLReplLagSecs,omitempty"`
+}
+
+// GetMaxInnoDBTrxHistLen returns the maximum InnoDB transaction history list length.
+func (c *RowStreamerConfig) GetMaxInnoDBTrxHistLen() int64 {
+	return atomic.LoadInt64(&c.MaxInnoDBTrxHistLen)
+}
+
+// SetMaxInnoDBTrxHistLen updates the maximum InnoDB transaction history list length.
+func (c *RowStreamerConfig) SetMaxInnoDBTrxHistLen(value int64) {
+	atomic.StoreInt64(&c.MaxInnoDBTrxHistLen, value)
+}
+
+// GetMaxMySQLReplLagSecs returns the maximum allowed MySQL replication lag in seconds.
+func (c *RowStreamerConfig) GetMaxMySQLReplLagSecs() int64 {
+	return atomic.LoadInt64(&c.MaxMySQLReplLagSecs)
+}
+
+// SetMaxMySQLReplLagSecs updates the maximum allowed MySQL replication lag in seconds.
+func (c *RowStreamerConfig) SetMaxMySQLReplLagSecs(value int64) {
+	atomic.StoreInt64(&c.MaxMySQLReplLagSecs, value)
 }
 
 // NewCurrentConfig returns a copy of the current config.

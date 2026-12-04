@@ -149,8 +149,12 @@ func NewEngine(env tabletenv.Env, ts srvtopo.Server, se *schema.Engine, lagThrot
 		throttledCounts:                        env.Exporter().NewCounter("VStreamerThrottledCounts", "Number of times vstreamer was throttled by the tablet throttler"),
 		vstreamerFlushedBinlogs:                env.Exporter().NewCounter("VStreamerFlushedBinlogs", "Number of times we've successfully executed a FLUSH BINARY LOGS statement when starting a vstream"),
 	}
-	env.Exporter().NewGaugeFunc("RowStreamerMaxInnoDBTrxHistLen", "", func() int64 { return env.Config().RowStreamer.MaxInnoDBTrxHistLen })
-	env.Exporter().NewGaugeFunc("RowStreamerMaxMySQLReplLagSecs", "", func() int64 { return env.Config().RowStreamer.MaxMySQLReplLagSecs })
+	env.Exporter().NewGaugeFunc("RowStreamerMaxInnoDBTrxHistLen", "", func() int64 {
+		return env.Config().RowStreamer.GetMaxInnoDBTrxHistLen()
+	})
+	env.Exporter().NewGaugeFunc("RowStreamerMaxMySQLReplLagSecs", "", func() int64 {
+		return env.Config().RowStreamer.GetMaxMySQLReplLagSecs()
+	})
 	env.Exporter().HandleFunc("/debug/tablet_vschema", vse.ServeHTTP)
 	return vse
 }
@@ -515,8 +519,9 @@ func (vse *Engine) waitForMySQL(ctx context.Context, db dbconfigs.Connector, tab
 		// Check the config values each time as they can be updated in the running process via the /debug/env endpoint.
 		// This allows the user to break out of a wait w/o incurring any downtime or restarting the workflow if they
 		// need to.
-		mhll := vse.env.Config().RowStreamer.MaxInnoDBTrxHistLen
-		mrls := vse.env.Config().RowStreamer.MaxMySQLReplLagSecs
+		rowStreamerConfig := vse.env.Config().RowStreamer
+		mhll := rowStreamerConfig.GetMaxInnoDBTrxHistLen()
+		mrls := rowStreamerConfig.GetMaxMySQLReplLagSecs()
 		hll := vse.getInnoDBTrxHistoryLen(ctx, db)
 		rpl := vse.getMySQLReplicationLag(ctx, db)
 		if hll <= mhll && rpl <= mrls {

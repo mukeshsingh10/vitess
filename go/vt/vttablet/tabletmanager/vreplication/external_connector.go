@@ -139,7 +139,8 @@ type externalEnv struct {
 
 func (e *externalEnv) Config() *tabletenv.TabletConfig {
 	live := *e.Env.Config()
-	live.RowStreamer = e.parent.RowStreamer
+	live.RowStreamer.MaxInnoDBTrxHistLen = e.parent.RowStreamer.GetMaxInnoDBTrxHistLen()
+	live.RowStreamer.MaxMySQLReplLagSecs = e.parent.RowStreamer.GetMaxMySQLReplLagSecs()
 	return &live
 }
 

@@ -19,6 +19,7 @@ package tabletenv
 import (
 	"encoding/json"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -544,4 +545,32 @@ func TestOltpConfigUnmarshalJSON(t *testing.T) {
 	assert.Equal(t, 100, full.Oltp.MaxRows)
 	assert.Equal(t, defaultConfig.Oltp.TxTimeout, full.Oltp.TxTimeout)
 	assert.Equal(t, defaultConfig.Oltp.WarnRows, full.Oltp.WarnRows)
+}
+
+func TestRowStreamerConfigConcurrentAccess(t *testing.T) {
+	config := &RowStreamerConfig{}
+
+	var wg sync.WaitGroup
+
+	for i := range 10 {
+		wg.Add(2)
+
+		go func(i int) {
+			defer wg.Done()
+			for j := range 1000 {
+				config.SetMaxInnoDBTrxHistLen(int64(i + j))
+				config.SetMaxMySQLReplLagSecs(int64(i + j))
+			}
+		}(i)
+
+		go func() {
+			defer wg.Done()
+			for range 1000 {
+				_ = config.GetMaxInnoDBTrxHistLen()
+				_ = config.GetMaxMySQLReplLagSecs()
+			}
+		}()
+	}
+
+	wg.Wait()
 }

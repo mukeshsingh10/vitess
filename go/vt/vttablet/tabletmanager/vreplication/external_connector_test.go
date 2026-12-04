@@ -18,6 +18,7 @@ package vreplication
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -178,8 +179,8 @@ func TestExternalConnectorConfigPropagation(t *testing.T) {
 	parentConfig.SchemaReloadInterval = 5 * time.Minute
 	parentConfig.SchemaChangeReloadTimeout = 10 * time.Second
 	parentConfig.SignalWhenSchemaChange = false
-	parentConfig.RowStreamer.MaxInnoDBTrxHistLen = 123
-	parentConfig.RowStreamer.MaxMySQLReplLagSecs = 456
+	parentConfig.RowStreamer.SetMaxInnoDBTrxHistLen(123)
+	parentConfig.RowStreamer.SetMaxMySQLReplLagSecs(456)
 	parentConfig.TrackSchemaVersions = true
 
 	dbConfig := env.Dbcfgs
@@ -204,7 +205,8 @@ func TestExternalConnectorConfigPropagation(t *testing.T) {
 	assert.Equal(t, parentConfig.SchemaReloadInterval, config.SchemaReloadInterval)
 	assert.Equal(t, parentConfig.SchemaChangeReloadTimeout, config.SchemaChangeReloadTimeout)
 	assert.Equal(t, parentConfig.SignalWhenSchemaChange, config.SignalWhenSchemaChange)
-	assert.Equal(t, parentConfig.RowStreamer, config.RowStreamer)
+	assert.Equal(t, int64(123), config.RowStreamer.GetMaxInnoDBTrxHistLen())
+	assert.Equal(t, int64(456), config.RowStreamer.GetMaxMySQLReplLagSecs())
 
 	// TrackSchemaVersions must retain its default value because external
 	// MySQL databases do not necessarily have Vitess schema-version tables
@@ -214,17 +216,73 @@ func TestExternalConnectorConfigPropagation(t *testing.T) {
 	// Verify that updates to the parent RowStreamer configuration
 	// are visible through an already created external connector
 	// while preserving the external DB configuration.
-	parentConfig.RowStreamer.MaxInnoDBTrxHistLen = 789
-	parentConfig.RowStreamer.MaxMySQLReplLagSecs = 987
+	parentConfig.RowStreamer.SetMaxInnoDBTrxHistLen(789)
+	parentConfig.RowStreamer.SetMaxMySQLReplLagSecs(987)
 
 	updatedConfig := conn.env.Config()
 	assert.Same(t, dbConfig, updatedConfig.DB)
-	assert.Equal(t, int64(789), updatedConfig.RowStreamer.MaxInnoDBTrxHistLen)
-	assert.Equal(t, int64(987), updatedConfig.RowStreamer.MaxMySQLReplLagSecs)
+	assert.Equal(t, int64(789), updatedConfig.RowStreamer.GetMaxInnoDBTrxHistLen())
+	assert.Equal(t, int64(987), updatedConfig.RowStreamer.GetMaxMySQLReplLagSecs())
 
 	_, err = vre.ec.Get("missing")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "external mysqlConnector missing not found")
+}
+
+func TestExternalConnectorConcurrentRowStreamerUpdates(t *testing.T) {
+	parentConfig := tabletenv.NewDefaultConfig()
+	parentConfig.RowStreamer.SetMaxInnoDBTrxHistLen(1000)
+	parentConfig.RowStreamer.SetMaxMySQLReplLagSecs(2000)
+	dbConfig := env.Dbcfgs
+	parentConfig.ExternalConnections = map[string]*dbconfigs.DBConfigs{
+		"external_config_race": dbConfig,
+	}
+
+	vre := NewEngine(env.TabletEnv.Environment(), parentConfig, nil, "", nil, nil)
+	t.Cleanup(vre.ec.Close)
+
+	conn, err := vre.ec.Get("external_config_race")
+	require.NoError(t, err)
+	require.NotNil(t, conn)
+
+	const iterations = 200
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(3)
+
+	go func() {
+		defer wg.Done()
+		<-start
+		for i := range iterations {
+			parentConfig.RowStreamer.SetMaxInnoDBTrxHistLen(int64(1000 + i))
+			parentConfig.RowStreamer.SetMaxMySQLReplLagSecs(int64(2000 + i))
+		}
+	}()
+
+	for range 2 {
+		go func() {
+			defer wg.Done()
+			<-start
+			for range iterations {
+				config := conn.env.Config()
+				rowStreamer := config.RowStreamer
+				historyLength := rowStreamer.GetMaxInnoDBTrxHistLen()
+				replicationLag := rowStreamer.GetMaxMySQLReplLagSecs()
+				if config.DB != dbConfig {
+					t.Errorf("Config().DB = %p, want %p", config.DB, dbConfig)
+				}
+				if historyLength < 1000 || historyLength >= 1000+iterations {
+					t.Errorf("unexpected MaxInnoDBTrxHistLen: %d", historyLength)
+				}
+				if replicationLag < 2000 || replicationLag >= 2000+iterations {
+					t.Errorf("unexpected MaxMySQLReplLagSecs: %d", replicationLag)
+				}
+			}
+		}()
+	}
+
+	close(start)
+	wg.Wait()
 }
 
 func expectDBClientAndVreplicationQueries(t *testing.T, queries []string, pos string) {

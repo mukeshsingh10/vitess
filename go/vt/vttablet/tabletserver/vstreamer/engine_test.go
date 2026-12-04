@@ -260,8 +260,8 @@ func TestVStreamerWaitForMySQL(t *testing.T) {
 				se:                    tt.fields.se,
 				ReplicationLagSeconds: tt.fields.ReplicationLagSeconds,
 			}
-			env.TabletEnv.Config().RowStreamer.MaxInnoDBTrxHistLen = tt.fields.maxInnoDBTrxHistLen
-			env.TabletEnv.Config().RowStreamer.MaxMySQLReplLagSecs = tt.fields.maxMySQLReplLagSecs
+			env.TabletEnv.Config().RowStreamer.SetMaxInnoDBTrxHistLen(tt.fields.maxInnoDBTrxHistLen)
+			env.TabletEnv.Config().RowStreamer.SetMaxMySQLReplLagSecs(tt.fields.maxMySQLReplLagSecs)
 			err := uvs.vse.waitForMySQL(ctx, uvs.cp, tableName)
 			assert.Equalf(t, tt.wantErr, err != nil, "vstreamer.waitForMySQL() error = %v, wantErr %v", err, tt.wantErr)
 			if tt.shouldWait {

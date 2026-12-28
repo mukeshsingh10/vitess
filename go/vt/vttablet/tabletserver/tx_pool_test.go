@@ -1441,7 +1441,10 @@ func TestTxLimiterReserveBeginDoesNotRelease(t *testing.T) {
 }
 
 // TestTxLimiterNormalTransactionReleases verifies that a normal transaction
-// still pairs its limiter.Get with a limiter.Release on commit.
+// still pairs its limiter.Get with a limiter.Release on commit, even when a
+// reserved-connection transaction for the same caller finishes while the
+// normal transaction is open. The reserved transaction must not record any
+// limiter calls.
 func TestTxLimiterNormalTransactionReleases(t *testing.T) {
 	_, txPool, limiter, closer := setup(t)
 	t.Cleanup(closer)
@@ -1453,6 +1456,21 @@ func TestTxLimiterNormalTransactionReleases(t *testing.T) {
 	conn, _, _, err := txPool.Begin(ctx, &querypb.ExecuteOptions{}, false, 0, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Release(tx.TxCommit) })
+
+	// Finish a reserved-connection transaction for the same caller while the
+	// normal transaction is still open; it must not release a limiter slot.
+	rconn, err := txPool.scp.NewConn(ctx, &querypb.ExecuteOptions{}, nil)
+	require.NoError(t, err)
+	require.NoError(t, rconn.Taint(ctx, txPool.env.Exporter().NewTimings("ReservedTest", "test", "op")))
+	reservedID := rconn.ReservedID()
+	rconn.Unlock()
+
+	reservedTx, _, _, err := txPool.Begin(ctx, &querypb.ExecuteOptions{}, false, reservedID, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { reservedTx.Unlock() })
+	_, err = txPool.Commit(ctx, reservedTx)
+	require.NoError(t, err)
+
 	_, err = txPool.Commit(ctx, conn)
 	require.NoError(t, err)
 
